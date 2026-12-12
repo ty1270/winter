@@ -114,9 +114,10 @@ function login(msg) {
       };
       if (rt && rt.token && await useTok(rt.token)) return;
       if (rt && rt.err) say(rt.err, true);
+      // 이 기기에서 로그인한 적이 있으면(브라우저 종류와 상관없이) 버튼 없이 구글을 잠깐 거쳐 자동 로그인 — 한 번만 시도
+      let tried = '1'; try { tried = sessionStorage.getItem('wt_silent'); } catch (e) { }
+      if (!rt && HINT() && !tried) { try { sessionStorage.setItem('wt_silent', '1'); } catch (e) { } say('자동 로그인 중…'); return redirLogin(true); }
       if (STANDALONE) {
-        let tried = '1'; try { tried = sessionStorage.getItem('wt_silent'); } catch (e) { }
-        if (!rt && !msg && HINT() && !tried) { try { sessionStorage.setItem('wt_silent', '1'); } catch (e) { } say('자동 로그인 중…'); return redirLogin(true); }
         $('#gbtn').innerHTML = '<button class="btn" style="font-size:15px;padding:10px 22px;border-radius:999px">G&nbsp; Google 계정으로 로그인</button>';
         $('#gbtn button').onclick = redirLogin; return;
       }
