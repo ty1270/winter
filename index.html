@@ -70,14 +70,22 @@ async function post(body) {
   return r.json();
 }
 let _loginP = null;
+// 로그인 성공: 세션 저장 + 다음에 버튼 없이 다시 로그인할 계정(이 기기에만 저장) + 브라우저에 저장소 보존 요청
+function loggedIn(d) {
+  SID.set(d.sid);
+  try { if (d.email) localStorage.setItem('wt_hint', d.email); sessionStorage.removeItem('wt_silent'); } catch (e) { }
+  try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { }
+}
+const HINT = () => { try { return localStorage.getItem('wt_hint') || ''; } catch (e) { return ''; } };
 // 홈 화면 웹앱(특히 아이폰)은 구글 로그인 팝업을 못 띄움 → 구글 로그인 페이지로 갔다가 돌아오는 방식
 const STANDALONE = navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || /[?&]redir=1/.test(location.search);
 // 구글 콘솔에 등록한 돌아올 주소와 글자 하나까지 같아야 함 → 깃허브에서는 항상 https://ty1270.github.io/winter/
 const REDIR_URI = () => /\.github\.io$/.test(location.hostname) ? location.origin + '/winter/' : location.origin + location.pathname.replace(/index\.html$/, '');
-function redirLogin() {
+function redirLogin(silent) {
   const st = Math.random().toString(36).slice(2) + Date.now().toString(36);
   try { localStorage.setItem('wt_oauth_st', st); } catch (e) { }
-  const q = new URLSearchParams({ client_id: CFG.clientId, redirect_uri: REDIR_URI(), response_type: 'id_token', scope: 'openid email', nonce: st, state: st, prompt: 'select_account' });
+  const q = new URLSearchParams({ client_id: CFG.clientId, redirect_uri: REDIR_URI(), response_type: 'id_token', scope: 'openid email', nonce: st, state: st });
+  if (silent === true && HINT()) { q.set('prompt', 'none'); q.set('login_hint', HINT()); } else q.set('prompt', 'select_account');
   location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + q;
 }
 function takeRedirToken() {   // 구글에서 돌아왔을 때 주소 뒤 #id_token=… 를 꺼내고 주소는 원래대로
@@ -85,6 +93,7 @@ function takeRedirToken() {   // 구글에서 돌아왔을 때 주소 뒤 #id_to
   const h = new URLSearchParams(location.hash.slice(1)); let st = null;
   try { st = localStorage.getItem('wt_oauth_st'); localStorage.removeItem('wt_oauth_st'); } catch (e) { }
   history.replaceState(null, '', location.pathname + location.search);
+  if (/^(interaction_required|login_required|consent_required|account_selection_required)$/.test(h.get('error') || '')) return { quiet: true };   // 조용한 로그인 실패 → 버튼만 보여 줌
   if (h.get('error')) return { err: '구글 로그인이 취소되었거나 실패했습니다 (' + h.get('error') + ')' };
   if (!st || h.get('state') !== st) return { err: '로그인 확인값이 맞지 않습니다. 다시 로그인해 주세요' };
   return { token: h.get('id_token') };
@@ -100,19 +109,21 @@ function login(msg) {
       const rt = takeRedirToken();
       const useTok = async tok => {
         say('확인 중…');
-        try { const o = await post({ fn: 'login', idToken: tok }); if (!o.ok) throw new Error(o.error); SID.set(o.data.sid); box.style.display = 'none'; _loginP = null; done(); return true; }
+        try { const o = await post({ fn: 'login', idToken: tok }); if (!o.ok) throw new Error(o.error); loggedIn(o.data); box.style.display = 'none'; _loginP = null; done(); return true; }
         catch (e) { say(e.message || String(e), true); return false; }
       };
       if (rt && rt.token && await useTok(rt.token)) return;
       if (rt && rt.err) say(rt.err, true);
       if (STANDALONE) {
+        let tried = '1'; try { tried = sessionStorage.getItem('wt_silent'); } catch (e) { }
+        if (!rt && !msg && HINT() && !tried) { try { sessionStorage.setItem('wt_silent', '1'); } catch (e) { } say('자동 로그인 중…'); return redirLogin(true); }
         $('#gbtn').innerHTML = '<button class="btn" style="font-size:15px;padding:10px 22px;border-radius:999px">G&nbsp; Google 계정으로 로그인</button>';
         $('#gbtn button').onclick = redirLogin; return;
       }
       if (!(window.google && google.accounts && google.accounts.id)) { if (++tries > 100) return say('구글 로그인을 불러오지 못했습니다. 새로고침해 주세요', true); return setTimeout(start, 150); }
-      google.accounts.id.initialize({ client_id: CFG.clientId, auto_select: true, callback: async res => {
+      google.accounts.id.initialize({ client_id: CFG.clientId, auto_select: true, itp_support: true, use_fedcm_for_prompt: true, login_hint: HINT() || undefined, callback: async res => {
         say('확인 중…');
-        try { const o = await post({ fn: 'login', idToken: res.credential }); if (!o.ok) throw new Error(o.error); SID.set(o.data.sid); box.style.display = 'none'; _loginP = null; done(); }
+        try { const o = await post({ fn: 'login', idToken: res.credential }); if (!o.ok) throw new Error(o.error); loggedIn(o.data); box.style.display = 'none'; _loginP = null; done(); }
         catch (e) { try { google.accounts.id.disableAutoSelect(); } catch (x) { } say(e.message || String(e), true); }
       } });
       google.accounts.id.renderButton($('#gbtn'), { theme: 'filled_blue', size: 'large', text: 'signin_with', shape: 'pill', locale: 'ko' });
@@ -133,7 +144,7 @@ async function webCall(fn, args) {
 async function logout() {
   busy(true, '로그아웃 중…');
   try { await post({ fn: 'logout', sid: SID.get() }); } catch (e) { }
-  SID.set(''); try { localStorage.removeItem('wt_snap'); localStorage.removeItem('wt_code'); } catch (e) { }
+  SID.set(''); try { localStorage.removeItem('wt_snap'); localStorage.removeItem('wt_code'); localStorage.removeItem('wt_hint'); } catch (e) { }   // 직접 로그아웃하면 자동 로그인도 끔
   try { google.accounts.id.disableAutoSelect(); } catch (e) { }
   location.reload();
 }
