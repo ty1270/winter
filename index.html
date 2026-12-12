@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>겨울이와 함께하는 투자세계</title>
+<meta name="robots" content="noindex,nofollow">
+<link rel="icon" href="favicon.ico?v=5" sizes="any">
+<link rel="shortcut icon" href="favicon.ico?v=5">
+<link rel="icon" type="image/png" sizes="32x32" href="icon-32.png?v=5">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=5">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=5">
+<link rel="apple-touch-icon-precomposed" sizes="180x180" href="apple-touch-icon-precomposed.png?v=5">
+<link rel="manifest" href="manifest.json?v=5">
+<meta name="theme-color" content="#2E3440">
+<meta name="apple-mobile-web-app-title" content="겨울이 투자">
+<meta name="application-name" content="겨울이 투자">
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style id="pubcss">
+:root{--bg:#2E3440;--fg:#D8DEE9;--mut:#94a3b8;--line:#4C566A;--card:#3B4252}
+*{box-sizing:border-box}html,body{background:var(--bg)}
+body{margin:0;color:var(--fg);font:14.4px/1.5 'Pretendard Variable','Pretendard',-apple-system,BlinkMacSystemFont,system-ui,'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif}
+.muted{color:var(--mut);font-size:12px}.neg{color:#3a88d5}
+.btn{font:inherit;font-size:13px;font-weight:600;border:1px solid transparent;border-radius:6px;padding:6px 14px;cursor:pointer;background:#0d6efd;color:#fff;white-space:nowrap}
+.card{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:16px;margin:14px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#111827;color:#fff;border:1px solid var(--line);padding:10px 16px;border-radius:8px;font-size:13px;display:none;z-index:40;max-width:90vw}
+.login{position:fixed;inset:0;background:var(--bg,#2E3440);display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;z-index:60;padding:24px;text-align:center}
+.login h2{margin:0;font-size:20px}.login #lmsg{min-height:20px;font-size:13px;max-width:340px;line-height:1.5}
+.busy{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;align-items:center;justify-content:center;z-index:35;color:#fff;font-weight:700}
+</style>
+<style id="appcss"></style>
+</head>
+<body>
+<div id="shell"><i id="shell-end" hidden></i></div>
+<div class="toast" id="toast"></div>
+<div class="busy" id="busy">계산 중…</div>
+<div class="login" id="login"><div style="font-size:44px">❄️</div><h2>겨울이와 함께하는 투자세계</h2><div class="muted">허용된 구글 계정으로 로그인해 주세요</div><div id="gbtn"></div><div id="lmsg"></div></div>
+
+<script id="engine">
+
+</script>
+<script>
+// ================= 공통 =================
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const nf = (x, d = 0) => x == null || isNaN(x) ? '-' : Number(x).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+const usd = (x, d = 0) => x == null || isNaN(x) ? '-' : (x < 0 ? '-$' : '$') + nf(Math.abs(x), d);
+const pct = (x, d = 2) => x == null || isNaN(x) ? '-' : nf(x, d) + '%';
+const sgn = x => x > 0 ? 'pos' : x < 0 ? 'neg' : '';
+function toast(t, ms = 2600) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(el._t); el._t = setTimeout(() => el.style.display = 'none', ms); }
+function busy(on, t) { const b = $('#busy'); b.textContent = t || '계산 중…'; b.style.display = on ? 'flex' : 'none'; }
+const later = fn => new Promise(r => setTimeout(() => r(fn()), 30));
+const HAS_GAS = typeof google !== 'undefined' && google.script && google.script.run;
+// 깃허브 페이지: config.json 의 api(Apps Script 웹앱 주소)로 JSON 요청. 구글 로그인 → 서버가 준 로그인 키(로그아웃 전까지)를 기기에 보관
+let CFG = null;
+const WEB = !HAS_GAS && !window.__MOCK_API__ && /^https?:$/.test(location.protocol);
+async function cfg() {
+  if (!CFG) { let j; try { j = await (await fetch('config.json', { cache: 'no-cache' })).json(); } catch (e) { throw new Error('config.json 을 읽지 못했습니다 (파일이 없거나 형식 오류)'); }
+    if (!j.api || !j.clientId) throw new Error('config.json 에 api 와 clientId 를 넣어 주세요'); CFG = j; }
+  return CFG;
+}
+let _sid = null;
+const SID = { get() { if (_sid == null) { try { _sid = localStorage.getItem('wt_sid') || ''; } catch (e) { _sid = ''; } } return _sid; }, set(v) { _sid = v || ''; try { v ? localStorage.setItem('wt_sid', v) : localStorage.removeItem('wt_sid'); } catch (e) { } } };
+async function post(body) {
+  const c = await cfg(); let r;
+  try { r = await fetch(c.api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) }); }
+  catch (e) { throw new Error('서버에 연결하지 못했습니다'); }
+  if (!r.ok) throw new Error('서버 응답 오류 (' + r.status + ')');
+  return r.json();
+}
+let _loginP = null;
+// 홈 화면 웹앱(특히 아이폰)은 구글 로그인 팝업을 못 띄움 → 구글 로그인 페이지로 갔다가 돌아오는 방식
+const STANDALONE = navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || /[?&]redir=1/.test(location.search);
+// 구글 콘솔에 등록한 돌아올 주소와 글자 하나까지 같아야 함 → 깃허브에서는 항상 https://ty1270.github.io/winter/
+const REDIR_URI = () => /\.github\.io$/.test(location.hostname) ? location.origin + '/winter/' : location.origin + location.pathname.replace(/index\.html$/, '');
+function redirLogin() {
+  const st = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  try { localStorage.setItem('wt_oauth_st', st); } catch (e) { }
+  const q = new URLSearchParams({ client_id: CFG.clientId, redirect_uri: REDIR_URI(), response_type: 'id_token', scope: 'openid email', nonce: st, state: st, prompt: 'select_account' });
+  location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + q;
+}
+function takeRedirToken() {   // 구글에서 돌아왔을 때 주소 뒤 #id_token=… 를 꺼내고 주소는 원래대로
+  if (!/[#&](id_token|error)=/.test(location.hash)) return null;
+  const h = new URLSearchParams(location.hash.slice(1)); let st = null;
+  try { st = localStorage.getItem('wt_oauth_st'); localStorage.removeItem('wt_oauth_st'); } catch (e) { }
+  history.replaceState(null, '', location.pathname + location.search);
+  if (h.get('error')) return { err: '구글 로그인이 취소되었거나 실패했습니다 (' + h.get('error') + ')' };
+  if (!st || h.get('state') !== st) return { err: '로그인 확인값이 맞지 않습니다. 다시 로그인해 주세요' };
+  return { token: h.get('id_token') };
+}
+function login(msg) {
+  if (_loginP) return _loginP;
+  return _loginP = new Promise(done => {
+    const box = $('#login'), say = (t, bad) => { $('#lmsg').textContent = t || ''; $('#lmsg').className = bad ? 'neg' : 'muted'; };
+    box.style.display = 'flex'; say(msg, true);
+    let tries = 0;
+    const start = async () => {
+      if (!CFG) { try { await cfg(); } catch (e) { return say(e.message, true); } }
+      const rt = takeRedirToken();
+      const useTok = async tok => {
+        say('확인 중…');
+        try { const o = await post({ fn: 'login', idToken: tok }); if (!o.ok) throw new Error(o.error); SID.set(o.data.sid); box.style.display = 'none'; _loginP = null; done(); return true; }
+        catch (e) { say(e.message || String(e), true); return false; }
+      };
+      if (rt && rt.token && await useTok(rt.token)) return;
+      if (rt && rt.err) say(rt.err, true);
+      if (STANDALONE) {
+        $('#gbtn').innerHTML = '<button class="btn" style="font-size:15px;padding:10px 22px;border-radius:999px">G&nbsp; Google 계정으로 로그인</button>';
+        $('#gbtn button').onclick = redirLogin; return;
+      }
+      if (!(window.google && google.accounts && google.accounts.id)) { if (++tries > 100) return say('구글 로그인을 불러오지 못했습니다. 새로고침해 주세요', true); return setTimeout(start, 150); }
+      google.accounts.id.initialize({ client_id: CFG.clientId, auto_select: true, callback: async res => {
+        say('확인 중…');
+        try { const o = await post({ fn: 'login', idToken: res.credential }); if (!o.ok) throw new Error(o.error); SID.set(o.data.sid); box.style.display = 'none'; _loginP = null; done(); }
+        catch (e) { try { google.accounts.id.disableAutoSelect(); } catch (x) { } say(e.message || String(e), true); }
+      } });
+      google.accounts.id.renderButton($('#gbtn'), { theme: 'filled_blue', size: 'large', text: 'signin_with', shape: 'pill', locale: 'ko' });
+      try { google.accounts.id.prompt(); } catch (e) { }
+    };
+    start();
+  });
+}
+async function webCall(fn, args) {
+  for (let i = 0; ; i++) {
+    if (!SID.get()) await login();
+    const o = await post({ fn, args, sid: SID.get() });
+    if (o.ok) return o.data;
+    if (o.auth && i === 0) { SID.set(''); try { localStorage.removeItem('wt_code'); localStorage.removeItem('wt_snap'); } catch (e) { } await login(o.error); continue; }
+    throw new Error(o.error || '실패');
+  }
+}
+async function logout() {
+  busy(true, '로그아웃 중…');
+  try { await post({ fn: 'logout', sid: SID.get() }); } catch (e) { }
+  SID.set(''); try { localStorage.removeItem('wt_snap'); localStorage.removeItem('wt_code'); } catch (e) { }
+  try { google.accounts.id.disableAutoSelect(); } catch (e) { }
+  location.reload();
+}
+function call(fn, ...args) {
+  if (WEB) return webCall(fn, args);
+  return new Promise((ok, no) => {
+    if (!HAS_GAS) { if (window.__MOCK_API__) return Promise.resolve().then(() => window.__MOCK_API__[fn](...args)).then(ok, no); return no(new Error('구글 서버에 연결되지 않음(로컬 미리보기)')); }
+    google.script.run.withSuccessHandler(ok).withFailureHandler(no)[fn](...args);
+  });
+}
+// 깃허브 화면(공개 저장소)에는 계산 엔진·화면 코드가 없음. 허용된 계정으로 로그인한 뒤 서버에서 받아 실행하고,
+// 다음에 빨리 열리도록 이 기기에 보관 (서버 버전이 바뀌면 새로 받음, 로그아웃·권한 없음이면 지움)
+const CODE = { get() { try { return JSON.parse(localStorage.getItem('wt_code') || 'null'); } catch (e) { return null; } }, set(v) { try { v ? localStorage.setItem('wt_code', JSON.stringify(v)) : localStorage.removeItem('wt_code'); } catch (e) { } } };
+let RUN_VER = '';
+function runCode(c) { RUN_VER = c.ver; const st = document.createElement('style'); st.id = 'appcss'; st.textContent = c.css; document.head.appendChild(st); $('#shell').innerHTML = c.html; for (const s of [c.engine, c.app]) { const el = document.createElement('script'); el.textContent = s; document.body.appendChild(el); } }
+async function fetchCode() { const c = await webCall('api_code', []); CODE.set(c); return c; }
+if (WEB && !$('#engine').textContent.trim()) (async () => {
+  let c = SID.get() && CODE.get();
+  if (!c || !c.engine || !c.app || !c.css || !c.html) { try { c = await fetchCode(); } catch (e) { const v = $('#v-tr') || $('#shell'); if (v) v.innerHTML = `<div class="card neg" style="padding:20px">화면을 불러오지 못했습니다: ${esc(e.message || String(e))}<br><br>잠시 뒤 새로고침해 주세요.</div>`; return; } }
+  runCode(c);
+})();
+</script>
+<script id="app"></script>
+</body>
+</html>
