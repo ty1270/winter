@@ -136,7 +136,7 @@ async function webCall(fn, args) {
   for (let i = 0; ; i++) {
     if (!SID.get()) await login();
     const o = await post({ fn, args, sid: SID.get() });
-    if (o.ok) return o.data;
+    if (o.ok) { if (fn === 'api_load' && o.data && o.data.user) { try { localStorage.setItem('wt_hint', o.data.user); } catch (e) { } } return o.data; }   // 이미 로그인된 기기도 자동 로그인 계정 기억
     if (o.auth && i === 0) { SID.set(''); try { localStorage.removeItem('wt_code'); localStorage.removeItem('wt_snap'); } catch (e) { } await login(o.error); continue; }
     throw new Error(o.error || '실패');
   }
