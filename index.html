@@ -152,7 +152,12 @@ function runCode(c) { RUN_VER = c.ver; const st = document.createElement('style'
 async function fetchCode() { const c = await webCall('api_code', []); CODE.set(c); return c; }
 if (WEB && !$('#engine').textContent.trim()) (async () => {
   let c = SID.get() && CODE.get();
-  if (!c || !c.engine || !c.app || !c.css || !c.html) { try { c = await fetchCode(); } catch (e) { const v = $('#v-tr') || $('#shell'); if (v) v.innerHTML = `<div class="card neg" style="padding:20px">화면을 불러오지 못했습니다: ${esc(e.message || String(e))}<br><br>잠시 뒤 새로고침해 주세요.</div>`; return; } }
+  if (!c || !c.engine || !c.app || !c.css || !c.html) { try {
+    // 처음 열 때: 로그인 → 화면 코드와 데이터를 동시에 받기 (차례로 받으면 서버를 두 번 기다림)
+    if (!SID.get()) await login();
+    let pv = null; try { pv = (JSON.parse(localStorage.getItem('wt_pk') || 'null') || {}).ver || null; } catch (e) { }
+    window.__PRELOAD = webCall('api_load', [pv]); window.__PRELOAD.catch(() => { });
+    c = await fetchCode(); } catch (e) { const v = $('#v-tr') || $('#shell'); if (v) v.innerHTML = `<div class="card neg" style="padding:20px">화면을 불러오지 못했습니다: ${esc(e.message || String(e))}<br><br>잠시 뒤 새로고침해 주세요.</div>`; return; } }
   runCode(c);
 })();
 </script>
