@@ -44,7 +44,6 @@ body{margin:0;color:var(--fg);font:14.4px/1.5 'Pretendard Variable','Pretendard'
 // ================= 공통 =================
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const px2 = x => Number(x).toFixed(2);
 const nf = (x, d = 0) => x == null || isNaN(x) ? '-' : Number(x).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 const usd = (x, d = 0) => x == null || isNaN(x) ? '-' : (x < 0 ? '-$' : '$') + nf(Math.abs(x), d);
 const pct = (x, d = 2) => x == null || isNaN(x) ? '-' : nf(x, d) + '%';
